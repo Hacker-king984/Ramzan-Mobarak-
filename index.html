@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ramzan Alarm System</title>
+
+<style>
+body{
+margin:0;
+font-family:Arial;
+background:url('https://images.pexels.com/photos/3581366/pexels-photo-3581366.jpeg?auto=compress&cs=tinysrgb&w=1600') no-repeat center center fixed;
+background-size:cover;
+color:white;
+text-align:center;
+}
+
+.overlay{
+background:rgba(0,0,0,0.75);
+min-height:100vh;
+padding:20px;
+}
+
+#clock{
+font-size:40px;
+font-weight:bold;
+margin-top:20px;
+}
+
+.row{
+display:flex;
+justify-content:space-between;
+padding:10px;
+border-bottom:1px solid rgba(255,255,255,0.2);
+}
+
+button{
+padding:5px 10px;
+border:none;
+border-radius:5px;
+cursor:pointer;
+font-weight:bold;
+}
+
+.footer{
+margin-top:30px;
+font-size:18px;
+color:#FFD700;
+}
+</style>
+</head>
+
+<body>
+<div class="overlay">
+
+<div id="clock"></div>
+<h3 id="city"></h3>
+
+<div id="timings"></div>
+
+<h3>Set Custom Alarm</h3>
+<input type="time" id="customTime">
+<button onclick="setCustomAlarm()">Set</button>
+
+<div class="footer">✨ Created by Muhammad Jameer ✨</div>
+
+<audio id="naat" src="naat.mp3"></audio>
+<audio id="azan" src="azan.mp3"></audio>
+
+</div>
+
+<script>
+
+let alarms = {};
+let permissionGranted = false;
+
+//////////////////// CLOCK 12 HOUR ////////////////////
+
+function updateClock(){
+let now=new Date();
+let h=now.getHours();
+let m=now.getMinutes();
+let s=now.getSeconds();
+let ampm=h>=12?"PM":"AM";
+h=h%12;
+if(h==0) h=12;
+
+document.getElementById("clock").innerHTML=
+(h<10?"0"+h:h)+":"+
+(m<10?"0"+m:m)+":"+
+(s<10?"0"+s:s)+" "+ampm;
+}
+setInterval(updateClock,1000);
+updateClock();
+
+//////////////////// LOCATION AUTO POPUP ////////////////////
+
+window.onload=function(){
+if(navigator.geolocation){
+navigator.geolocation.getCurrentPosition(showPosition);
+}
+Notification.requestPermission().then(p=>{
+if(p==="granted") permissionGranted=true;
+});
+};
+
+function showPosition(position){
+fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${position.coords.latitude}&longitude=${position.coords.longitude}&localityLanguage=en`)
+.then(res=>res.json())
+.then(data=>{
+document.getElementById("city").innerHTML="City: "+(data.city || data.locality);
+renderTimings();
+});
+}
+
+//////////////////// TIMETABLE ////////////////////
+
+const sehri=[
+"05:29","05:28","05:28","05:27","05:26","05:25","05:24","05:23","05:22","05:21",
+"05:20","05:19","05:18","05:16","05:15","05:14","05:13","05:12","05:11","05:10",
+"05:09","05:07","05:06","05:05","05:04","05:03","05:01","05:00","04:59","04:57"
+];
+
+const iftar=[
+"06:12","06:13","06:13","06:14","06:15","06:16","06:16","06:17","06:18","06:19",
+"06:19","06:20","06:20","06:21","06:22","06:23","06:23","06:24","06:24","06:25",
+"06:26","06:27","06:27","06:28","06:28","06:29","06:29","06:30","06:31","06:32"
+];
+
+const namaz=[
+{name:"Fajr",time:"05:36"},
+{name:"Zuhr",time:"02:00"},
+{name:"Asr",time:"04:30"},
+{name:"Maghrib",time:"06:07"}
+];
+
+//////////////////// RENDER ////////////////////
+
+function renderTimings(){
+let box=document.getElementById("timings");
+box.innerHTML="";
+let today=new Date().getDate()-1;
+
+addRow("Sehri",sehri[today],"naat");
+addRow("Iftar",iftar[today],"naat");
+
+namaz.forEach(n=>{
+addRow(n.name,n.time,"azan");
+});
+}
+
+function addRow(name,time,type){
+let div=document.createElement("div");
+div.className="row";
+div.innerHTML=`
+<span>${name} - ${time}</span>
+<button onclick="toggleAlarm('${name}','${time}','${type}',this)">ON</button>
+`;
+document.getElementById("timings").appendChild(div);
+}
+
+//////////////////// ALARM SYSTEM ////////////////////
+
+function toggleAlarm(name,time,type,btn){
+
+if(!permissionGranted){
+alert("Allow notification permission first.");
+return;
+}
+
+if(alarms[name]){
+clearTimeout(alarms[name]);
+alarms[name]=null;
+btn.innerHTML="ON";
+return;
+}
+
+btn.innerHTML="OFF";
+
+let [h,m]=time.split(":").map(Number);
+let now=new Date();
+let alarmTime=new Date();
+alarmTime.setHours(h,m,0,0);
+let diff=alarmTime-now;
+if(diff<0) diff+=86400000;
+
+alarms[name]=setTimeout(()=>{
+playAlarm(name,type);
+},diff);
+}
+
+function playAlarm(name,type){
+
+let audio=(type==="azan")?
+document.getElementById("azan"):
+document.getElementById("naat");
+
+let repeat=0;
+
+function ring(){
+audio.currentTime=0;
+audio.play();
+
+if(permissionGranted){
+let n=new Notification(name+" Alarm",{
+body:"Tap to Stop",
+requireInteraction:true
+});
+n.onclick=function(){
+audio.pause();
+audio.currentTime=0;
+n.close();
+};
+}
+
+repeat++;
+if(repeat<3){
+setTimeout(ring,7000);
+}
+}
+
+ring();
+}
+
+//////////////////// CUSTOM ////////////////////
+
+function setCustomAlarm(){
+let t=document.getElementById("customTime").value;
+if(!t) return;
+
+let [h,m]=t.split(":").map(Number);
+let now=new Date();
+let alarmTime=new Date();
+alarmTime.setHours(h,m,0,0);
+let diff=alarmTime-now;
+if(diff<0) diff+=86400000;
+
+setTimeout(()=>{
+playAlarm("Custom","naat");
+},diff);
+
+alert("Custom alarm set.");
+}
+
+</script>
+</body>
+</html>
